@@ -1,45 +1,72 @@
+<div align="center">
+
 # FromFastwebToUbiquiti
 
-> Sostituire il router Fastweb su FTTH Open Fiber / BS-GPON con un gateway Ubiquiti, mantenendo il DHCP WAN compatibile con il profilo realmente utilizzato dal router Fastweb originale.
+**Il tuo gateway Ubiquiti al posto del router Fastweb, sulla fibra FTTH Open Fiber.**
 
-**Stato del progetto:** provato su una linea Fastweb FTTH reale, con IPv4 pubblico statico, e un Cloud Gateway Fiber (firmware 6.1, Debian 13, Python 3.13). Su una linea simulata funziona anche con Debian 11 e Python 3.9, usati dai firmware precedenti. Il ripristino dopo una WAN ricreata da UniFi e il riavvio del gateway sono stati provati, con questa versione, solo sulla linea simulata.
+[![Licenza: GPL 3.0](https://img.shields.io/badge/licenza-GPL_3.0-A42E2B?style=for-the-badge&logoColor=white&logo=gnu)](#licenza)
+[![Python 3.9 o successivo](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logoColor=white&logo=python)](fromfastwebtoubiquiti.py)
+[![Bash per l'installazione](https://img.shields.io/badge/Bash-installazione-3D8B37?style=for-the-badge&logoColor=white&logo=gnubash)](install.sh)
+[![Test automatici: non ancora](https://img.shields.io/badge/test_automatici-non_ancora-6E7781?style=for-the-badge&logoColor=white)](#test)
 
-**Ambito principale:** Fastweb FTTH su rete Open Fiber con ONT esterno e traffico dati su **VLAN 835 / CoS 0**. Fastweb documenta per BS-GPON/Open Fiber l'uso di una WAN Ethernet tagged con VLAN 835 e CoS 0 per il traffico dati. Non tutte le tecnologie Fastweb usano gli stessi parametri: verificare sempre la propria linea prima di applicare questa procedura.
+![UniFi OS](https://img.shields.io/badge/UniFi_OS-gateway-0559C9?style=flat-square&logoColor=white&logo=ubiquiti)
+![Linux: raw socket e BPF](https://img.shields.io/badge/Linux-raw_socket_%2B_BPF-333333?style=flat-square&logoColor=white&logo=linux)
+![Debian 11 e 13](https://img.shields.io/badge/Debian-11_%7C_13-A81D33?style=flat-square&logoColor=white&logo=debian)
+![systemd](https://img.shields.io/badge/systemd-servizio-30638E?style=flat-square&logoColor=white)
+![DHCP: RFC 2131](https://img.shields.io/badge/DHCP-RFC_2131-5B4B8A?style=flat-square&logoColor=white)
+![VLAN 802.1Q](https://img.shields.io/badge/VLAN-802.1Q-5B4B8A?style=flat-square&logoColor=white)
+![Wireshark per la cattura](https://img.shields.io/badge/Wireshark-cattura-1679A7?style=flat-square&logoColor=white&logo=wireshark)
 
-Questo repository nasce da un reverse engineering effettuato **sulla propria linea**, osservando il traffico DHCP del router Fastweb originale e riproducendone il profilo DHCP su un **Ubiquiti Cloud Gateway Fiber**.
+[Guida rapida](#guida-rapida) · [Se non funziona](#se-non-funziona) · [Configurazione](#file-di-configurazione) · [FAQ](#faq) · [Licenza](#licenza)
 
----
+</div>
+
+Su alcune linee Fastweb un gateway UniFi non riceve l'indirizzo IP, perché il server DHCP risponde solo a chi si presenta come il router originale. Questo progetto riproduce sul gateway le richieste DHCP di quel router, ottiene l'IPv4 della linea e lo mantiene attivo.
+
+```mermaid
+flowchart LR
+    subgraph prima ["Prima"]
+        direction LR
+        A1(["🌐 Fastweb"]) --- B1["ONT"] --- C1["Router Fastweb"] --- D1["Gateway UniFi"] --- E1(["🏠 Rete di casa"])
+    end
+    subgraph dopo ["Con questo progetto"]
+        direction LR
+        A2(["🌐 Fastweb"]) --- B2["ONT"] --- D2["Gateway UniFi"] --- E2(["🏠 Rete di casa"])
+    end
+```
+
+## Cosa fa
+
+- 🌐 **Porta l'IPv4 pubblico sul gateway**, anche statico, senza il router Fastweb in mezzo.
+- ⚡ **Rinnova il lease senza fermare Internet**, circa ogni 4 ore.
+- 🔄 **Si ripristina da solo** se UniFi ricrea la WAN o se la connessione cade.
+- 🧩 **Si adatta alla propria linea**: i valori stanno in `config.ini` e nel codice non c'è nessun dato personale.
+- 🔎 **Controlla la configurazione** prima di toccare la rete e indica il campo da correggere.
+- 🧹 **Si disinstalla del tutto** con un comando.
+
+## In breve
+
+| Voce | Dettagli |
+|---|---|
+| 📜 **Licenza** | [GNU GPL 3.0](#licenza): si può usare, modificare e ridistribuire, mantenendo la stessa licenza |
+| 💻 **Linguaggi** | Python 3.9 o successivo per il servizio, Bash per installare e disinstallare |
+| 🧰 **Tecnologie** | DHCP, raw socket `AF_PACKET` con filtro BPF, VLAN 802.1Q, policy routing con `iproute2`, systemd |
+| 📦 **Dipendenze** | nessuna: basta la libreria standard di Python, già presente sul gateway |
+| 🧪 **Test automatici** | non ancora presenti; le prove fatte finora sono descritte in [Test](#test) |
+| ✅ **Provato su** | Cloud Gateway Fiber con firmware 6.1 (Debian 13, Python 3.13) |
+| 📶 **Linea** | Fastweb FTTH su rete Open Fiber (BS-GPON), ONT esterno, dati su VLAN 835 / CoS 0 |
+
+> ⚠️ **Non tutte le linee Fastweb usano gli stessi parametri:** verificare sempre la propria prima di applicare questa procedura.
 
 ## Indice
 
-- [Guida rapida](#guida-rapida)
-- [Perché esiste questo progetto](#perché-esiste-questo-progetto)
-- [Punto importante: Fastweb usa DHCP standard](#punto-importante-fastweb-usa-dhcp-standard)
-- [Architettura](#architettura)
-- [Struttura del repository](#struttura-del-repository)
-- [File di configurazione](#file-di-configurazione)
-- [Installazione](#installazione)
-- [Disinstallazione](#disinstallazione)
-- [Come ricavare i parametri dal router Fastweb originale](#come-ricavare-i-parametri-dal-router-fastweb-originale)
-- [Cattura DHCP con switch tra ONT e router originale](#cattura-dhcp-con-switch-tra-ont-e-router-originale)
-- [Cattura da Windows/MobaXterm con tshark](#cattura-da-windowsmobaxterm-con-tshark)
-- [Esempio fittizio di DHCPREQUEST del router originale](#esempio-fittizio-di-dhcprequest-del-router-originale)
-- [Esempio fittizio di DHCPOFFER/DHCPACK Fastweb](#esempio-fittizio-di-dhcpofferdhcpack-fastweb)
-- [Quali dati mettere nel file di configurazione](#quali-dati-mettere-nel-file-di-configurazione)
-- [Le DHCP Options osservate](#le-dhcp-options-osservate)
-- [Differenze osservate tra Ubiquiti e router Fastweb](#differenze-osservate-tra-ubiquiti-e-router-fastweb)
-- [Perché BusyBox udhcpc non è bastato](#perché-busybox-udhcpc-non-è-bastato)
-- [Come funziona il client custom](#come-funziona-il-client-custom)
-- [Routing e PBR su Ubiquiti](#routing-e-pbr-su-ubiquiti)
-- [Diagnostica](#diagnostica)
-- [Cosa succede dopo Apply/Provision dalla GUI UniFi](#cosa-succede-dopo-applyprovision-dalla-gui-unifi)
-- [Systemd e watchdog](#systemd-e-watchdog)
-- [IPv6 / 6RD - DHCP Option 212](#ipv6--6rd---dhcp-option-212)
-- [Limitazioni attuali](#limitazioni-attuali)
-- [Roadmap](#roadmap)
-- [Sicurezza e privacy](#sicurezza-e-privacy)
-- [FAQ](#faq)
-- [Riferimenti](#riferimenti)
+| Argomento | Sezioni |
+|---|---|
+| 🚀 **Per iniziare** | [Guida rapida](#guida-rapida) · [Se non funziona](#se-non-funziona) · [Tornare al router Fastweb](#tornare-al-router-fastweb) · [FAQ](#faq) |
+| 📡 **Dati del router Fastweb** | [Come ricavare i parametri](#come-ricavare-i-parametri-dal-router-fastweb-originale) · [Cattura con switch](#cattura-dhcp-con-switch-tra-ont-e-router-originale) · [Cattura con tshark](#cattura-da-windowsmobaxterm-con-tshark) · [Esempio di DHCPREQUEST](#esempio-fittizio-di-dhcprequest-del-router-originale) · [Esempio di OFFER e ACK](#esempio-fittizio-di-dhcpofferdhcpack-fastweb) · [Quali dati usare](#quali-dati-mettere-nel-file-di-configurazione) |
+| 🔧 **Configurare e installare** | [Struttura del repository](#struttura-del-repository) · [File di configurazione](#file-di-configurazione) · [Installazione](#installazione) · [Disinstallazione](#disinstallazione) · [Diagnostica](#diagnostica) · [Systemd e watchdog](#systemd-e-watchdog) |
+| 🔬 **Come funziona** | [Perché esiste](#perché-esiste-questo-progetto) · [Fastweb usa DHCP standard](#punto-importante-fastweb-usa-dhcp-standard) · [Architettura](#architettura) · [DHCP Options](#le-dhcp-options-osservate) · [Differenze Ubiquiti/Fastweb](#differenze-osservate-tra-ubiquiti-e-router-fastweb) · [Limiti di udhcpc](#perché-busybox-udhcpc-non-è-bastato) · [Client custom](#come-funziona-il-client-custom) · [Rinnovo del lease](#come-viene-rinnovato-il-lease) · [Routing e PBR](#routing-e-pbr-su-ubiquiti) · [Dopo un Apply](#cosa-succede-dopo-applyprovision-dalla-gui-unifi) · [IPv6 / 6RD](#ipv6--6rd---dhcp-option-212) |
+| 📚 **Il progetto** | [Test](#test) · [Limitazioni](#limitazioni-attuali) · [Roadmap](#roadmap) · [Sicurezza e privacy](#sicurezza-e-privacy) · [Riferimenti](#riferimenti) · [Licenza](#licenza) · [Disclaimer](#disclaimer) · [Origine](#origine-del-progetto) |
 
 ---
 
@@ -565,7 +592,7 @@ Di conseguenza vengono eliminati anche:
 /data/fromfastwebtoubiquiti/lease.json    # se creato durante l'esecuzione
 ```
 
-> **Attenzione:** la disinstallazione elimina anche il proprio `config.ini`. Se si vogliono conservare i parametri catturati, copiarlo altrove prima di eseguire `uninstall.sh`.
+> ⚠️ **Attenzione:** la disinstallazione elimina anche il proprio `config.ini`. Se si vogliono conservare i parametri catturati, copiarlo altrove prima di eseguire `uninstall.sh`.
 
 L'uninstaller termina con `systemctl daemon-reload` e pulisce l'eventuale stato `failed` della unit.
 
@@ -1376,6 +1403,19 @@ La presenza della Option 212 indica che il CPE può configurare un'interfaccia 6
 
 ---
 
+## Test
+
+Il repository **non contiene ancora test automatici**: aggiungerli è nella [roadmap](#roadmap). Le prove fatte finora sono state eseguite fuori dal repository, su due ambienti:
+
+| Ambiente | Cosa è stato provato |
+|---|---|
+| 🏠 **Linea reale**: Fastweb FTTH con IPv4 statico, Cloud Gateway Fiber, firmware 6.1 (Debian 13, Python 3.13) | installazione e aggiornamento, avvio, navigazione e DNS, rinnovo del lease anche durante un download a 2,1 Gbit/s, `Apply` con cambio della banda |
+| 🧪 **Linea simulata**: Debian 11 (Python 3.9), come nei firmware precedenti, e Debian 13 (Python 3.13) | rinnovo accettato, rifiutato o senza risposta, cambio di indirizzo, WAN ricreata da UniFi, cavo scollegato, riavvio, errori di configurazione, installazione e disinstallazione |
+
+Con questa versione, il ripristino dopo una WAN ricreata da UniFi e il riavvio del gateway non sono ancora stati provati sulla linea reale.
+
+---
+
 ## Limitazioni attuali
 
 1. **Interruzioni brevi**: l'avvio del servizio, un `Apply` che ricrea la WAN e la perdita della connessione richiedono un DORA completo, che ferma il traffico per circa 5 secondi. Il rinnovo periodico non lo ferma.
@@ -1501,6 +1541,18 @@ La documentazione Fastweb indica per **Fibra BS-GPON/Open Fiber** una WAN Ethern
 
 - RFC 5969 - IPv6 Rapid Deployment on IPv4 Infrastructures (6rd)  
   https://www.rfc-editor.org/rfc/rfc5969.html
+
+---
+
+## Licenza
+
+Il progetto è distribuito con la [GNU General Public License v3.0](LICENSE). In sintesi:
+
+- ✅ si può usare, studiare, modificare e ridistribuire, anche a scopo commerciale;
+- 🔁 chi distribuisce il programma, anche modificato, deve fornirne il codice sorgente con la stessa licenza;
+- 🚫 non c'è alcuna garanzia.
+
+Questa sintesi non sostituisce il testo completo della licenza.
 
 ---
 
