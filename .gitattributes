@@ -1,0 +1,2 @@
+# The scripts run on the gateway: keep Unix line endings on every clone.
+* text=auto eol=lf

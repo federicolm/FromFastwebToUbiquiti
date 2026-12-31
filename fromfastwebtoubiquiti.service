@@ -1,0 +1,15 @@
+[Unit]
+Description=FromFastwebToUbiquiti DHCP client/watchdog
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /data/fromfastwebtoubiquiti/fromfastwebtoubiquiti.py --config /data/fromfastwebtoubiquiti/config.ini
+Restart=always
+RestartSec=3
+# Exit code 2 = configuration error: retrying cannot help, so stop and show it.
+RestartPreventExitStatus=2
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
