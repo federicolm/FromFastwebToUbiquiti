@@ -1,0 +1,23 @@
+# Subscriber-specific configuration: ignore every INI except the public example
+*.ini
+*.ini.*
+!config.example.ini
+
+# Runtime state
+lease.*
+*.log
+__pycache__/
+*.pyc
+
+# Network captures, UniFi configuration dumps and personal exports
+*.pcap
+*.pcapng
+*.cap
+ucg-config*.json
+*.pdf
+*.zip
+
+# Editor backup/swap files
+*.bak
+*.swp
+*~
