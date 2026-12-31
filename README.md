@@ -7,7 +7,7 @@
 [![Licenza: GPL 3.0](https://img.shields.io/badge/licenza-GPL_3.0-A42E2B?style=for-the-badge&logoColor=white&logo=gnu)](#licenza)
 [![Python 3.9 o successivo](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logoColor=white&logo=python)](fromfastwebtoubiquiti.py)
 [![Bash per l'installazione](https://img.shields.io/badge/Bash-installazione-3D8B37?style=for-the-badge&logoColor=white&logo=gnubash)](install.sh)
-[![Test automatici: non ancora](https://img.shields.io/badge/test_automatici-non_ancora-6E7781?style=for-the-badge&logoColor=white)](#test)
+[![Test automatici: esito dell'ultima esecuzione](https://img.shields.io/github/actions/workflow/status/federicolm/FromFastwebToUbiquiti/tests.yml?style=for-the-badge&logoColor=white&logo=githubactions&label=test%20automatici)](https://github.com/federicolm/FromFastwebToUbiquiti/actions/workflows/tests.yml)
 
 ![UniFi OS](https://img.shields.io/badge/UniFi_OS-gateway-0559C9?style=flat-square&logoColor=white&logo=ubiquiti)
 ![Linux: raw socket e BPF](https://img.shields.io/badge/Linux-raw_socket_%2B_BPF-333333?style=flat-square&logoColor=white&logo=linux)
@@ -52,7 +52,7 @@ flowchart LR
 | 💻 **Linguaggi** | Python 3.9 o successivo per il servizio, Bash per installare e disinstallare |
 | 🧰 **Tecnologie** | DHCP, raw socket `AF_PACKET` con filtro BPF, VLAN 802.1Q, policy routing con `iproute2`, systemd |
 | 📦 **Dipendenze** | nessuna: basta la libreria standard di Python, già presente sul gateway |
-| 🧪 **Test automatici** | non ancora presenti; le prove fatte finora sono descritte in [Test](#test) |
+| 🧪 **Test automatici** | eseguiti da GitHub a ogni push con Python 3.9, 3.11, 3.13 e 3.15; dettagli in [Test](#test) |
 | ✅ **Provato su** | Cloud Gateway Fiber con firmware 6.1 (Debian 13, Python 3.13) |
 | 📶 **Linea** | Fastweb FTTH su rete Open Fiber (BS-GPON), ONT esterno, dati su VLAN 835 / CoS 0 |
 
@@ -340,6 +340,8 @@ FromFastwebToUbiquiti/
 ├── fromfastwebtoubiquiti.service
 ├── install.sh
 ├── uninstall.sh
+├── tests/                        # test automatici
+├── .github/workflows/tests.yml   # esecuzione dei test su GitHub
 ├── .gitattributes
 ├── .gitignore
 └── LICENSE
@@ -1405,7 +1407,29 @@ La presenza della Option 212 indica che il CPE può configurare un'interfaccia 6
 
 ## Test
 
-Il repository **non contiene ancora test automatici**: aggiungerli è nella [roadmap](#roadmap). Le prove fatte finora sono state eseguite fuori dal repository, su due ambienti:
+### Test automatici
+
+La cartella [tests](tests) contiene i test dello script. GitHub li esegue a ogni push e a ogni pull request con Python 3.9, 3.11, 3.13 e 3.15. Gli esiti sono nella [pagina Actions del repository](https://github.com/federicolm/FromFastwebToUbiquiti/actions/workflows/tests.yml).
+
+| File | Cosa controlla |
+|---|---|
+| `test_config.py` | lettura di `config.ini`, valori mancanti o sbagliati, messaggi di errore |
+| `test_packets.py` | pacchetti inviati a Fastweb, confrontati byte per byte: opzioni e loro ordine, VLAN, TOS, checksum |
+| `test_replies.py` | lettura delle risposte del server, anche incomplete o destinate ad altri |
+| `test_exchange.py` | richiesta e rinnovo del lease con un server simulato, `Apply` di UniFi, connessione caduta |
+| `test_system.py` | regole di routing e filtro BPF |
+
+Per eseguirli sul proprio PC, dalla cartella che contiene `install.sh`:
+
+```bash
+python3 -m unittest
+```
+
+In Windows il comando è `py -m unittest`, e il test del filtro BPF viene saltato perché richiede Linux. Non servono `root`, una linea Fastweb o altri pacchetti, e la rete del PC non viene toccata.
+
+### Prove su linea reale e simulata
+
+I test automatici non toccano la rete, quindi non provano installazione, comandi `ip` e comportamento di UniFi. Queste parti sono state provate a mano, su due ambienti:
 
 | Ambiente | Cosa è stato provato |
 |---|---|
@@ -1446,7 +1470,7 @@ Con questa versione, il ripristino dopo una WAN ricreata da UniFi e il riavvio d
 - [ ] `diagnose.sh` con output sanitizzato.
 - [ ] Supporto/test esplicito su altri Ubiquiti Gateway.
 - [x] Supporto a fingerprint Fastweb differenti attraverso config.
-- [ ] Test automatici del parser DHCP/frame builder.
+- [x] Test automatici del parser DHCP/frame builder.
 
 ---
 
